@@ -101,6 +101,7 @@ function drawReceipt(doc, sale, s, width, barcode) {
   text(date(sale.createdAt));
   text(`Served by ${sale.cashier.name}${sale.site ? ` · ${sale.site.name}` : ""}`);
   if (sale.customerName || sale.customerPhone) text(`Customer: ${[sale.customerName, sale.customerPhone].filter(Boolean).join(", ")}`);
+  if (sale.customerVatNumber) text(`Customer VAT: ${sale.customerVatNumber}`);
   rule();
 
   for (const l of sale.lines) {
@@ -162,10 +163,11 @@ function drawInvoice(doc, sale, s) {
   ];
 
   let y = drawHeader(doc, s, "INVOICE", [sale.invoiceNumber, date(sale.createdAt), sale.site?.name]);
-  if (sale.customerName || sale.customerPhone) {
+  const billTo = [sale.customerName, sale.customerPhone, sale.customerVatNumber && `VAT No. ${sale.customerVatNumber}`].filter(Boolean);
+  if (billTo.length) {
     doc.font("Helvetica-Bold").fontSize(9).fillColor("#444").text("BILL TO", left, y);
     doc.font("Helvetica").fontSize(10).fillColor("#000");
-    for (const line of [sale.customerName, sale.customerPhone]) if (line) doc.text(line);
+    for (const line of billTo) doc.text(line);
     y = doc.y + 20;
   }
 
@@ -259,10 +261,11 @@ export async function creditNotePdf(id) {
     date(note.createdAt),
     note.sale && `For invoice ${note.sale.invoiceNumber} (${date(note.sale.createdAt)})`,
   ]);
-  if (note.sale?.customerName || note.sale?.customerPhone) {
+  const customer = [note.sale?.customerName, note.sale?.customerPhone, note.sale?.customerVatNumber && `VAT No. ${note.sale.customerVatNumber}`].filter(Boolean);
+  if (customer.length) {
     doc.font("Helvetica-Bold").fontSize(9).fillColor("#444").text("CUSTOMER", left, y);
     doc.font("Helvetica").fontSize(10).fillColor("#000");
-    for (const line of [note.sale.customerName, note.sale.customerPhone]) if (line) doc.text(line);
+    for (const line of customer) doc.text(line);
     y = doc.y + 20;
   }
 

@@ -102,6 +102,7 @@ export async function createSale(user, dto) {
           approvedById,
           customerName: dto.customerName?.trim() || null,
           customerPhone: dto.customerPhone?.trim() || null,
+          customerVatNumber: dto.customerVatNumber?.trim().toUpperCase() || null,
           note: dto.note?.trim() || null,
           currency: settings.currency,
           pricesIncludeTax: settings.pricesIncludeTax,
@@ -187,6 +188,7 @@ export async function getSale(id) {
     approvedBy: users.get(s(sale.approvedById)) ?? null,
     customerName: sale.customerName,
     customerPhone: sale.customerPhone,
+    customerVatNumber: sale.customerVatNumber ?? null,
     note: sale.note,
     currency: sale.currency,
     pricesIncludeTax: sale.pricesIncludeTax,
@@ -245,7 +247,7 @@ export async function listSales(query) {
   const filter = {};
   if (q) {
     const rx = new RegExp(escapeRegex(q), "i");
-    filter.$or = [{ invoiceNumber: rx }, { customerName: rx }, { customerPhone: rx }];
+    filter.$or = [{ invoiceNumber: rx }, { customerName: rx }, { customerPhone: rx }, { customerVatNumber: rx }];
   }
   const range = dayRange(query.from, query.to);
   if (range) filter.createdAt = range;

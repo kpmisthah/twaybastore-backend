@@ -164,6 +164,7 @@ export async function getReturn(id) {
           invoiceNumber: sale.invoiceNumber,
           customerName: sale.customerName,
           customerPhone: sale.customerPhone,
+          customerVatNumber: sale.customerVatNumber ?? null,
           currency: sale.currency,
           createdAt: sale.createdAt,
         }
