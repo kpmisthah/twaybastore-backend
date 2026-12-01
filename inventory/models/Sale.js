@@ -55,6 +55,8 @@ const saleSchema = new Schema(
     approvedById: { type: ObjectId, ref: "InvUser", default: null },
     customerName: { type: String, default: null },
     customerPhone: { type: String, default: null },
+    /** Optional, for customers who need it on their invoice. Doesn't change how VAT is worked out. */
+    customerVatNumber: { type: String, default: null },
     note: { type: String, default: null },
     /** Snapshot of settings at the time of sale. */
     currency: { type: String, required: true },

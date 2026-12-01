@@ -45,6 +45,7 @@ const CreateSale = z.object({
   siteId: zId.optional(),
   customerName: z.string().max(100).optional(),
   customerPhone: z.string().max(30).optional(),
+  customerVatNumber: z.string().trim().max(30).optional(),
   note: z.string().max(500).optional(),
   lines: z.array(SaleLine).min(1).max(200),
   payments: z.array(Payment).min(1).max(10),
