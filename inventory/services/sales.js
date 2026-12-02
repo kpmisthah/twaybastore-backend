@@ -13,7 +13,7 @@ import { CreditNote, Sale } from "../models/Sale.js";
 import { audit } from "./audit.js";
 import { assertSiteAccess, withPaths } from "./locations.js";
 import { withDescendants } from "./locationTree.js";
-import { fromCents, pickProblem, priceLine, settle, sumLines, toCents } from "./pricing.js";
+import { applyBillDiscount, fromCents, pickProblem, priceLine, settle, sumLines, toCents } from "./pricing.js";
 import { getSettings } from "./settings.js";
 import { applyMoves } from "./stock.js";
 
@@ -43,7 +43,16 @@ export async function previewSale(user, lines) {
 
 export async function createSale(user, dto) {
   const settings = await getSettings();
-  const priced = await priceLines(dto.lines, settings.pricesIncludeTax);
+  let priced = await priceLines(dto.lines, settings.pricesIncludeTax);
+
+  // A euro discount off the whole bill, for customers who gave a VAT number.
+  const billDiscountCents = toCents(dto.discountAmount ?? 0);
+  if (billDiscountCents > 0) {
+    if (!dto.customerVatNumber?.trim()) throw badRequest("A discount can only be given when the customer has a VAT number");
+    if (billDiscountCents >= sumLines(priced.map((p) => p.priced)).totalCents) throw badRequest("The discount must be less than the total");
+    const adjusted = applyBillDiscount(priced.map((p) => ({ priced: p.priced, taxRate: p.taxRate })), billDiscountCents, settings.pricesIncludeTax);
+    priced = priced.map((p, i) => ({ ...p, priced: adjusted[i] }));
+  }
 
   // Stock taken must match what is sold (every box of a kit, exact quantities).
   const boxNames = await componentNames(priced);
@@ -108,6 +117,7 @@ export async function createSale(user, dto) {
           pricesIncludeTax: settings.pricesIncludeTax,
           grossTotal: euros(totals.grossCents),
           discountTotal: euros(totals.discountCents),
+          billDiscount: euros(billDiscountCents),
           netTotal: euros(totals.netCents),
           taxTotal: euros(totals.taxCents),
           total: euros(totals.totalCents),
@@ -122,7 +132,7 @@ export async function createSale(user, dto) {
               code: p.variant.code,
               quantity: line.quantity,
               unitPrice: euros(p.unitCents),
-              discountPercent: line.discountPercent ?? 0,
+              discountPercent: billDiscountCents > 0 ? Number(((p.priced.discountCents / p.priced.grossCents) * 100).toFixed(2)) : (line.discountPercent ?? 0),
               discountAmount: euros(p.priced.discountCents),
               taxRateName: p.taxRateName,
               taxRate: p.taxRate,
@@ -194,6 +204,7 @@ export async function getSale(id) {
     pricesIncludeTax: sale.pricesIncludeTax,
     grossTotal: m2(sale.grossTotal),
     discountTotal: m2(sale.discountTotal),
+    billDiscount: m2(sale.billDiscount ?? 0),
     netTotal: m2(sale.netTotal),
     taxTotal: m2(sale.taxTotal),
     total: m2(sale.total),

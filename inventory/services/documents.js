@@ -49,6 +49,12 @@ function formatters(currency) {
   return { money: (v) => money.format(Number(v)), date: (d) => date.format(new Date(d)) };
 }
 
+/** "Discount" or, for a discount off the whole bill, "Discount (0.31%)": its share of the bill before discount. */
+function discountLabel(sale) {
+  if (!(Number(sale.billDiscount) > 0) || !(Number(sale.grossTotal) > 0)) return "Discount";
+  return `Discount (${((Number(sale.discountTotal) / Number(sale.grossTotal)) * 100).toFixed(2)}%)`;
+}
+
 /** Net and VAT per rate, as required on a VAT invoice. */
 function vatSummary(sale) {
   const byRate = new Map();
@@ -107,10 +113,10 @@ function drawReceipt(doc, sale, s, width, barcode) {
   for (const l of sale.lines) {
     text(l.description, { bold: true });
     row(`  ${l.quantity} × ${money(l.unitPrice)}`, money(Number(l.unitPrice) * l.quantity));
-    if (Number(l.discountAmount) > 0) row(`  Discount ${Number(l.discountPercent)}%`, `-${money(l.discountAmount)}`);
+    if (!(Number(sale.billDiscount) > 0) && Number(l.discountAmount) > 0) row(`  Discount ${Number(l.discountPercent)}%`, `-${money(l.discountAmount)}`);
   }
   rule();
-  if (Number(sale.discountTotal) > 0) row("Discount", `-${money(sale.discountTotal)}`);
+  if (Number(sale.discountTotal) > 0) row(discountLabel(sale), `-${money(sale.discountTotal)}`);
   row("Total excl. VAT", money(sale.netTotal));
   for (const v of vatSummary(sale)) row(`VAT ${v.rate}%`, money(v.tax));
   row("TOTAL", money(sale.total), true);
@@ -219,7 +225,7 @@ function drawInvoice(doc, sale, s) {
     y += bold ? 18 : 15;
   };
   const summaryTop = y;
-  if (Number(sale.discountTotal) > 0) totalRow("Discount", `-${money(sale.discountTotal)}`);
+  if (Number(sale.discountTotal) > 0) totalRow(discountLabel(sale), `-${money(sale.discountTotal)}`);
   totalRow("Total excl. VAT", money(sale.netTotal));
   totalRow("VAT", money(sale.taxTotal));
   totalRow(`Total (${sale.currency})`, money(sale.total), true);
