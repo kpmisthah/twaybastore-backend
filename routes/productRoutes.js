@@ -390,6 +390,11 @@ router.get("/", async (req, res) => {
       filter.blackFridayOffer = true;
     }
 
+    // Filter by Christmas offer
+    if (req.query.christmasOffer === 'true') {
+      filter.christmasOffer = true;
+    }
+
     // Build sort option
     let sortOption = { createdAt: -1 }; // Default: newest first
     switch (sort) {
