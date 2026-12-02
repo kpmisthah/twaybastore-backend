@@ -63,6 +63,8 @@ const saleSchema = new Schema(
     pricesIncludeTax: { type: Boolean, required: true },
     grossTotal: Number,
     discountTotal: Number,
+    /** Euro discount taken off the whole bill (customers with a VAT number). Included in discountTotal. */
+    billDiscount: { type: Number, default: 0 },
     netTotal: Number,
     taxTotal: Number,
     total: Number,
