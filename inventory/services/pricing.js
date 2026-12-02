@@ -22,6 +22,37 @@ export function priceLine(line, pricesIncludeTax) {
   return { grossCents, discountCents, netCents: afterDiscount, taxCents, totalCents: afterDiscount + taxCents };
 }
 
+/** Splits cents over weights in proportion; the parts always add up to exactly the cents given. */
+export function spreadCents(cents, weights) {
+  const sum = weights.reduce((a, w) => a + w, 0);
+  if (sum <= 0) return weights.map(() => 0);
+  const parts = weights.map((w) => Math.floor((cents * w) / sum));
+  let left = cents - parts.reduce((a, p) => a + p, 0);
+  const order = weights
+    .map((w, i) => ({ i, frac: (cents * w) / sum - parts[i] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) parts[order[k].i] += 1;
+  return parts;
+}
+
+/**
+ * Takes a euro discount off the amount the customer pays, shared over the lines by price, then works
+ * the VAT out again on each line's new price. lines: [{ priced, taxRate }] (priced = priceLine result).
+ */
+export function applyBillDiscount(lines, discountCents, pricesIncludeTax) {
+  const shares = spreadCents(discountCents, lines.map((l) => l.priced.totalCents));
+  return lines.map((l, i) => {
+    const rate = basisPoints(l.taxRate);
+    const totalCents = l.priced.totalCents - shares[i];
+    if (pricesIncludeTax) {
+      const taxCents = Math.round((totalCents * rate) / (10_000 + rate));
+      return { ...l.priced, discountCents: l.priced.grossCents - totalCents, netCents: totalCents - taxCents, taxCents, totalCents };
+    }
+    const netCents = Math.round((totalCents * 10_000) / (10_000 + rate));
+    return { ...l.priced, discountCents: l.priced.grossCents - netCents, netCents, taxCents: totalCents - netCents, totalCents };
+  });
+}
+
 export function sumLines(lines) {
   return lines.reduce(
     (t, l) => ({
