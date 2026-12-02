@@ -37,6 +37,7 @@ const productSchema = new mongoose.Schema(
     limitedTimeDeal: { type: Boolean, default: false },
     weeklyDeal: { type: Boolean, default: false },
     blackFridayOffer: { type: Boolean, default: false },
+    christmasOffer: { type: Boolean, default: false },
 
     images: [String],
 
