@@ -85,7 +85,23 @@ export async function createSale(user, dto) {
     approvedById = await verifyApprover(dto.approval);
   }
 
-  const totals = sumLines(priced.map((p) => p.priced));
+  // Optional delivery charge: VAT at the default rate, never reduced by the discount, added to the totals.
+  const deliveryCents = toCents(dto.deliveryCharge ?? 0);
+  let delivery = null;
+  if (deliveryCents > 0) {
+    const rateRow = await TaxRate.findOne({ isDefault: true, active: true }).lean();
+    const rate = rateRow ? Number(rateRow.rate) : 0;
+    delivery = { rate, priced: priceLine({ unitCents: deliveryCents, quantity: 1, discountPercent: 0, taxRate: rate }, true) }; // the delivery price typed is what the customer pays, VAT inside
+  }
+  const productTotals = sumLines(priced.map((p) => p.priced));
+  const totals = delivery
+    ? {
+        ...productTotals, // gross and discount stay "products only" so the discount % is unchanged
+        netCents: productTotals.netCents + delivery.priced.netCents,
+        taxCents: productTotals.taxCents + delivery.priced.taxCents,
+        totalCents: productTotals.totalCents + delivery.priced.totalCents,
+      }
+    : productTotals;
   let settlement;
   try {
     settlement = settle(
@@ -118,6 +134,9 @@ export async function createSale(user, dto) {
           grossTotal: euros(totals.grossCents),
           discountTotal: euros(totals.discountCents),
           billDiscount: euros(billDiscountCents),
+          deliveryCharge: delivery ? euros(delivery.priced.totalCents) : 0,
+          deliveryTaxRate: delivery ? delivery.rate : 0,
+          deliveryTaxAmount: delivery ? euros(delivery.priced.taxCents) : 0,
           netTotal: euros(totals.netCents),
           taxTotal: euros(totals.taxCents),
           total: euros(totals.totalCents),
@@ -205,6 +224,9 @@ export async function getSale(id) {
     grossTotal: m2(sale.grossTotal),
     discountTotal: m2(sale.discountTotal),
     billDiscount: m2(sale.billDiscount ?? 0),
+    deliveryCharge: m2(sale.deliveryCharge ?? 0),
+    deliveryTaxRate: m2(sale.deliveryTaxRate ?? 0),
+    deliveryTaxAmount: m2(sale.deliveryTaxAmount ?? 0),
     netTotal: m2(sale.netTotal),
     taxTotal: m2(sale.taxTotal),
     total: m2(sale.total),
