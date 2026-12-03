@@ -66,6 +66,14 @@ function vatSummary(sale) {
     row.net += Number(l.total) - Number(l.taxAmount);
     byRate.set(key, row);
   }
+  if (Number(sale.deliveryCharge) > 0) {
+    const rate = Number(sale.deliveryTaxRate);
+    const key = rate.toFixed(2);
+    const row = byRate.get(key) ?? { rate, net: 0, tax: 0 };
+    row.tax += Number(sale.deliveryTaxAmount);
+    row.net += Number(sale.deliveryCharge) - Number(sale.deliveryTaxAmount);
+    byRate.set(key, row);
+  }
   return [...byRate.values()].sort((a, b) => b.rate - a.rate);
 }
 
@@ -115,6 +123,7 @@ function drawReceipt(doc, sale, s, width, barcode) {
     row(`  ${l.quantity} × ${money(l.unitPrice)}`, money(Number(l.unitPrice) * l.quantity));
     if (!(Number(sale.billDiscount) > 0) && Number(l.discountAmount) > 0) row(`  Discount ${Number(l.discountPercent)}%`, `-${money(l.discountAmount)}`);
   }
+  if (Number(sale.deliveryCharge) > 0) row("Delivery charge", money(sale.deliveryCharge));
   rule();
   if (Number(sale.discountTotal) > 0) row(discountLabel(sale), `-${money(sale.discountTotal)}`);
   row("Total excl. VAT", money(sale.netTotal));
@@ -207,6 +216,13 @@ function drawInvoice(doc, sale, s) {
     ];
     cells.forEach((v, i) => doc.text(v, cols[i + 1].x, y, { width: cols[i + 1].w, align: cols[i + 1].align }));
     y += Math.max(descHeight, 12) + 8;
+  }
+  if (Number(sale.deliveryCharge) > 0) {
+    doc.font("Helvetica").fontSize(9.5).fillColor("#000");
+    doc.text("Delivery charge", cols[0].x, y, { width: cols[0].w - 6 });
+    doc.text(`${Number(sale.deliveryTaxRate)}%`, cols[4].x, y, { width: cols[4].w, align: "right" });
+    doc.text(money(sale.deliveryCharge), cols[5].x, y, { width: cols[5].w, align: "right" });
+    y += 20;
   }
   doc.moveTo(left, y).lineTo(right, y).lineWidth(0.7).strokeColor("#999").stroke();
   y += 12;
