@@ -65,6 +65,10 @@ const saleSchema = new Schema(
     discountTotal: Number,
     /** Euro discount taken off the whole bill (customers with a VAT number). Included in discountTotal. */
     billDiscount: { type: Number, default: 0 },
+    /** Optional delivery charge (what the customer pays for it, per pricesIncludeTax). netTotal, taxTotal and total include it. */
+    deliveryCharge: { type: Number, default: 0 },
+    deliveryTaxRate: { type: Number, default: 0 },
+    deliveryTaxAmount: { type: Number, default: 0 },
     netTotal: Number,
     taxTotal: Number,
     total: Number,

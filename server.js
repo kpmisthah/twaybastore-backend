@@ -25,6 +25,7 @@ import ipBanRoutes from "./routes/ipBanRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import bannerRoutes from "./routes/bannerRoutes.js";
 import storeInventoryRoutes from "./routes/storeInventoryRoutes.js";
+import customerPaymentRoutes from "./routes/customerPaymentRoutes.js";
 import preOrderRoutes from "./routes/preOrderRoutes.js";
 import { initCronJobs, runDailySalesReport } from "./utils/cronJobs.js";
 import { inventoryEnabled, mountInventory } from "./inventory/index.js";
@@ -94,6 +95,7 @@ app.use("/api/contact", contactRoutes);
 app.use("/api/banners", bannerRoutes);
 app.use("/api/admin/store-inventory", storeInventoryRoutes);
 app.use("/api/admin/pre-orders", preOrderRoutes);
+app.use("/api/admin/customer-payments", customerPaymentRoutes); // admin login required on every route
 // ...
 
 app.use("/api/ipban", ipBanRoutes);

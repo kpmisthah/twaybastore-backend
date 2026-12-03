@@ -48,6 +48,8 @@ const CreateSale = z.object({
   customerVatNumber: z.string().trim().max(30).optional(),
   /** Euros off the whole bill; only for a customer with a VAT number. */
   discountAmount: zMoney2(0.01, 10_000_000).optional(),
+  /** Optional delivery charge in euros (VAT included), added to the bill's total. */
+  deliveryCharge: zMoney2(0.01, 100_000).optional(),
   note: z.string().max(500).optional(),
   lines: z.array(SaleLine).min(1).max(200),
   payments: z.array(Payment).min(1).max(10),
