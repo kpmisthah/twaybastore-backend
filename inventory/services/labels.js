@@ -41,7 +41,8 @@ export async function productLabels(requests) {
         if (!c?.active) continue;
         labels.push({
           content: { title, subtitle: c.name, code: c.code, price: null, sku: extraSku(c.sku, c.code) },
-          copies: req.copies * part.quantity,
+          // A shared box is counted in parts of a box (unitsPerBox); one label per physical box.
+          copies: Math.ceil((req.copies * part.quantity) / (c.unitsPerBox ?? 1)),
         });
       }
     } else {

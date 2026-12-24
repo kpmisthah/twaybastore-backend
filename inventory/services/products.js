@@ -58,7 +58,7 @@ export async function listProducts(query) {
     ...productFields(p),
     variants: variants
       .filter((v) => s(v.productId) === s(p._id))
-      .map((v) => ({ id: s(v._id), kind: v.kind, code: v.code, sku: v.sku, name: v.name, price: v.price, active: v.active })),
+      .map((v) => ({ id: s(v._id), kind: v.kind, code: v.code, sku: v.sku, name: v.name, price: v.price, active: v.active, kitVariantId: s(v.kitVariantId) ?? null })),
   }));
   return { items, total, page, pageSize };
 }
@@ -78,6 +78,11 @@ export async function getProduct(id, session) {
     .sort({ active: -1, createdAt: 1 })
     .lean();
   const byId = new Map(variants.map((v) => [s(v._id), v]));
+  // A kit can use a box shared from another product (e.g. a 3m shelf using the 2m shelf's arms box).
+  const foreignIds = [...new Set(variants.flatMap((v) => (v.components ?? []).map((c) => s(c.componentVariantId))))].filter((x) => !byId.has(x));
+  if (foreignIds.length) {
+    for (const box of await Variant.find({ _id: { $in: foreignIds } }).session(session ?? null).lean()) byId.set(s(box._id), box);
+  }
 
   return {
     ...productFields(product),
@@ -93,7 +98,9 @@ export async function getProduct(id, session) {
           kitVariantId: s(v._id),
           componentVariantId: s(c.componentVariantId),
           quantity: c.quantity,
-          componentVariant: box ? { id: s(box._id), code: box.code, sku: box.sku, name: box.name, active: box.active } : null,
+          componentVariant: box
+            ? { id: s(box._id), productId: s(box.productId), code: box.code, sku: box.sku, name: box.name, active: box.active, unitsPerBox: box.unitsPerBox ?? 1 }
+            : null,
         };
       }),
     })),
@@ -106,15 +113,25 @@ export async function lookupBarcode(code) {
   if (!barcode) throw notFound(`No item has the barcode "${code}"`);
   const variant = await Variant.findById(barcode.variantId).lean();
   const product = await Product.findById(variant.productId).select("name type status images minStock").lean();
-  const kit = variant.kitVariantId ? await Variant.findById(variant.kitVariantId).select("code name productId").lean() : null;
+  // Every kit that uses this box (a box can be shared by kits of different products).
+  const kits =
+    variant.kind === "COMPONENT"
+      ? await Variant.find({ "components.componentVariantId": variant._id }).select("code name productId components").sort({ code: 1 }).lean()
+      : [];
   return {
     ...barcodeFields(barcode),
     variant: {
       ...variantFields(variant),
       product: { id: s(product._id), name: product.name, type: product.type, status: product.status, images: product.images, minStock: product.minStock },
-      usedInKits: kit
-        ? [{ kitVariant: { id: s(kit._id), code: kit.code, name: kit.name, productId: s(kit.productId) } }]
-        : [],
+      usedInKits: await Promise.all(
+        kits.map(async (kit) => {
+          const kitProduct = await Product.findById(kit.productId).select("name").lean();
+          return {
+            quantity: kit.components.find((c) => s(c.componentVariantId) === s(variant._id))?.quantity ?? 1,
+            kitVariant: { id: s(kit._id), code: kit.code, name: kit.name, productId: s(kit.productId), productName: kitProduct?.name ?? "" },
+          };
+        })
+      ),
     },
   };
 }
@@ -628,6 +645,7 @@ function variantFields(v) {
     active: v.active,
     sortOrder: v.sortOrder,
     kitVariantId: s(v.kitVariantId) ?? null,
+    unitsPerBox: v.unitsPerBox ?? 1,
     websiteVariantId: v.websiteVariantId ?? null,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
