@@ -100,6 +100,12 @@ const variantSchema = new Schema(
     kitVariantId: { type: ObjectId, ref: "InvVariant", default: null },
     /** COMPONENT only: 0 = Box A, 1 = Box B … */
     boxIndex: { type: Number, default: null },
+    /**
+     * COMPONENT only: how many stock units make one physical box. Normally 1. A box shared by kits that
+     * need part of a box (e.g. 1 box for a 2m shelf, 1.5 for a 3m shelf) is counted in halves: 2.
+     * Stock and every kit's `quantity` for it are then in these units; the screens show boxes.
+     */
+    unitsPerBox: { type: Number, default: 1, min: 1 },
     /** The website variant this SKU mirrors (null for a product without website variants). */
     websiteVariantId: { type: String, default: null },
   },

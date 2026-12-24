@@ -13,7 +13,7 @@ export async function variantRefs(ids, session) {
   const unique = [...new Set(ids.filter(Boolean).map(String))];
   if (!unique.length) return new Map();
   const rows = await Variant.find({ _id: { $in: unique } })
-    .select("kind code name productId")
+    .select("kind code name productId unitsPerBox")
     .populate("productId", "name images")
     .session(session ?? null)
     .lean();
@@ -25,6 +25,7 @@ export async function variantRefs(ids, session) {
         kind: v.kind,
         code: v.code,
         name: v.name,
+        unitsPerBox: v.unitsPerBox ?? 1,
         product: { id: s(v.productId?._id), name: v.productId?.name ?? "?", images: v.productId?.images ?? [] },
       },
     ])

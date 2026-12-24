@@ -176,7 +176,7 @@ export async function recordCount(user, id, dto) {
   if (!space) throw badRequest("Choose a space inside the location being counted");
   await assertSiteAccess(user, [space.id]);
 
-  const variant = await Variant.findById(dto.variantId).select("kind productId").populate("productId", "name").lean();
+  const variant = await Variant.findById(dto.variantId).select("kind productId unitsPerBox").populate("productId", "name").lean();
   if (!variant) throw notFound("Item not found");
   if (variant.kind === "KIT") throw badRequest(`${variant.productId?.name} is a kit — count each box`);
 
@@ -190,10 +190,12 @@ export async function recordCount(user, id, dto) {
   }
   const stamp = { onHandAtCount: onHandNow, countedById: user.id, countedAt: new Date() };
   if (dto.add !== undefined) {
+    // One scan = one physical box; a box counted in parts (shared box) is that many units.
+    const step = dto.add * (variant.unitsPerBox ?? 1);
     await StocktakeLine.updateOne(filter, [
       {
         $set: {
-          counted: { $max: [{ $add: [{ $ifNull: ["$counted", 0] }, dto.add] }, 0] },
+          counted: { $max: [{ $add: [{ $ifNull: ["$counted", 0] }, step] }, 0] },
           onHandAtCount: onHandNow,
           countedById: new mongoose.Types.ObjectId(user.id),
           countedAt: "$$NOW",

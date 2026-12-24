@@ -20,7 +20,7 @@ export async function productStock(productId) {
   const product = await Product.findById(productId).select("type minStock").lean();
   if (!product) throw notFound("Product not found");
   const variants = await Variant.find({ productId })
-    .select("kind code name active components sortOrder createdAt")
+    .select("kind code name active components sortOrder createdAt unitsPerBox")
     .sort({ sortOrder: 1, createdAt: 1 })
     .lean();
 
@@ -62,11 +62,30 @@ export async function productStock(productId) {
         code: v.code,
         name: v.name,
         active: v.active,
+        unitsPerBox: v.unitsPerBox ?? 1,
         totals,
         low: v.kind === "STANDARD" && product.minStock > 0 && totals.available < product.minStock,
         locations: rows,
       };
     });
+
+  // A kit may use a box shared from another product (e.g. a 3m shelf using the 2m shelf's arms box):
+  // read the stock of such boxes too.
+  const ownIds = new Set(variants.map((v) => s(v._id)));
+  const foreignIds = [
+    ...new Set(variants.filter((v) => v.kind === "KIT").flatMap((k) => (k.components ?? []).map((c) => s(c.componentVariantId)))),
+  ].filter((id) => !ownIds.has(id));
+  const foreignAvailable = new Map();
+  const foreignUnits = new Map();
+  if (foreignIds.length) {
+    const realLocations = await Location.find({ type: { $nin: SYSTEM } }).distinct("_id");
+    for (const l of await StockLevel.find({ variantId: { $in: foreignIds }, locationId: { $in: realLocations } }).select("variantId onHand reserved").lean()) {
+      foreignAvailable.set(s(l.variantId), (foreignAvailable.get(s(l.variantId)) ?? 0) + l.onHand - l.reserved);
+    }
+    for (const b of await Variant.find({ _id: { $in: foreignIds } }).select("unitsPerBox").lean()) foreignUnits.set(s(b._id), b.unitsPerBox ?? 1);
+  }
+  const availableOf = (id) => items.find((i) => i.variantId === id)?.totals.available ?? foreignAvailable.get(id) ?? 0;
+  const unitsOf = (id) => items.find((i) => i.variantId === id)?.unitsPerBox ?? foreignUnits.get(id) ?? 1;
 
   // A product may have several kits (one per colour, say) — each counts complete kits from its own boxes.
   const kits = variants
@@ -76,7 +95,8 @@ export async function productStock(productId) {
         (kitVariant.components ?? []).map((c) => ({
           variantId: s(c.componentVariantId),
           perKit: c.quantity,
-          available: items.find((i) => i.variantId === s(c.componentVariantId))?.totals.available ?? 0,
+          unitsPerBox: unitsOf(s(c.componentVariantId)),
+          available: availableOf(s(c.componentVariantId)),
         }))
       );
       return {
@@ -151,7 +171,7 @@ export async function locationStock(locationId) {
     $or: [{ onHand: { $gt: 0 } }, { reserved: { $gt: 0 } }],
   }).lean();
   const variants = await Variant.find({ _id: { $in: levels.map((l) => l.variantId) } })
-    .select("kind code name productId")
+    .select("kind code name productId unitsPerBox")
     .populate("productId", "name images")
     .lean();
   const variantById = new Map(variants.map((v) => [s(v._id), v]));
@@ -167,6 +187,7 @@ export async function locationStock(locationId) {
           kind: v.kind,
           code: v.code,
           name: v.name,
+          unitsPerBox: v.unitsPerBox ?? 1,
           product: { id: s(v.productId._id), name: v.productId.name, images: v.productId.images },
         },
         onHand: l.onHand,

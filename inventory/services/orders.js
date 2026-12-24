@@ -512,16 +512,18 @@ async function pickOnce(user, id, dto) {
     const transitId = await systemLocationId("TRANSIT", session);
     const paths = new Map((await withPaths(session)).map((l) => [l.id, l.path]));
     const here = open.find((a) => s(a.locationId) === dto.locationId);
+    const target = here ?? open[0];
+    const step = await scanStep(order, target, v.id, target.quantity - target.picked - target.released, session);
     const allocations = order.allocations.map((a) => ({ ...a }));
     let override = false;
 
     if (here) {
       await applyMoves(
         user.id,
-        [{ type: "LOAD", variantId: v.id, quantity: 1, fromLocationId: dto.locationId, toLocationId: transitId, reference: order.orderNumber }],
+        [{ type: "LOAD", variantId: v.id, quantity: step, fromLocationId: dto.locationId, toLocationId: transitId, reference: order.orderNumber }],
         session
       );
-      allocations.find((a) => s(a._id) === s(here._id)).picked += 1;
+      allocations.find((a) => s(a._id) === s(here._id)).picked += step;
     } else {
       const expected = [...new Set(open.map((a) => paths.get(s(a.locationId)) ?? "?"))].join(" or ");
       if (!approval) throw conflict(`Wrong location: ${name} should be picked from ${expected}`, { code: "WRONG_LOCATION", expected });
@@ -533,12 +535,12 @@ async function pickOnce(user, id, dto) {
       await applyMoves(
         user.id,
         [
-          { type: "RELEASE", variantId: v.id, quantity: 1, fromLocationId: s(from.locationId), reference: order.orderNumber },
-          { type: "RESERVE", variantId: v.id, quantity: 1, fromLocationId: dto.locationId, reference: order.orderNumber },
+          { type: "RELEASE", variantId: v.id, quantity: step, fromLocationId: s(from.locationId), reference: order.orderNumber },
+          { type: "RESERVE", variantId: v.id, quantity: step, fromLocationId: dto.locationId, reference: order.orderNumber },
           {
             type: "LOAD",
             variantId: v.id,
-            quantity: 1,
+            quantity: step,
             fromLocationId: dto.locationId,
             toLocationId: transitId,
             reference: order.orderNumber,
@@ -549,13 +551,13 @@ async function pickOnce(user, id, dto) {
         session
       );
       const fromRow = allocations.find((a) => s(a._id) === s(from._id));
-      fromRow.quantity -= 1;
+      fromRow.quantity -= step;
       const existing = allocations.find((a) => s(a.lineId) === s(from.lineId) && s(a.variantId) === v.id && s(a.locationId) === dto.locationId);
       if (existing) {
-        existing.quantity += 1;
-        existing.picked += 1;
+        existing.quantity += step;
+        existing.picked += step;
       } else {
-        allocations.push({ lineId: from.lineId, variantId: v.id, locationId: dto.locationId, quantity: 1, picked: 1, released: 0, delivered: 0, returned: 0 });
+        allocations.push({ lineId: from.lineId, variantId: v.id, locationId: dto.locationId, quantity: step, picked: step, released: 0, delivered: 0, returned: 0 });
       }
       override = true;
       await audit(
@@ -652,6 +654,7 @@ export async function returnScan(user, id, dto) {
     if (!alloc) throw badRequest(`No loaded ${name} left to return on this order`);
     const to = dto.condition === "DAMAGED" ? await systemLocationId("DAMAGED", session) : dto.locationId;
     if (!to) throw badRequest("Choose where the item goes back to");
+    const step = await scanStep(order, alloc, s(barcode.variantId), inTransitOf(alloc), session);
 
     await applyMoves(
       user.id,
@@ -659,7 +662,7 @@ export async function returnScan(user, id, dto) {
         {
           type: "RETURN",
           variantId: s(barcode.variantId),
-          quantity: 1,
+          quantity: step,
           fromLocationId: await systemLocationId("TRANSIT", session),
           toLocationId: to,
           reference: order.orderNumber,
@@ -668,7 +671,7 @@ export async function returnScan(user, id, dto) {
       ],
       session
     );
-    alloc.returned += 1;
+    alloc.returned += step;
     const remaining = sum(allocations, inTransitOf);
     const status = remaining === 0 && order.status === "FAILED" ? "RETURNED" : order.status;
     await Order.updateOne({ _id: id }, { $set: { allocations, status } }, { session });
@@ -682,6 +685,20 @@ export async function returnScan(user, id, dto) {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/**
+ * How many units one scan moves. Normally 1. A box counted in parts (unitsPerBox > 1, e.g. an arms box
+ * shared by a 2m and a 3m shelf) moves what ONE kit of that order line needs — 2 for the 2m shelf,
+ * 3 for the 3m shelf — so a single scan of the box label is one shelf's share, never more than is left.
+ */
+async function scanStep(order, alloc, variantId, left, session) {
+  const box = await Variant.findById(variantId).select("unitsPerBox").session(session ?? null).lean();
+  if ((box?.unitsPerBox ?? 1) <= 1) return 1;
+  const line = order.lines.find((l) => s(l._id) === s(alloc.lineId));
+  const kit = line ? await Variant.findById(line.variantId).select("components").session(session ?? null).lean() : null;
+  const perKit = kit?.components?.find((c) => s(c.componentVariantId) === s(variantId))?.quantity ?? 1;
+  return Math.max(1, Math.min(perKit, left));
+}
 
 async function mustBe(id, statuses) {
   const order = await Order.findById(id).lean();
